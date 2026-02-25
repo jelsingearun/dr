@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #3b82f6;
+  --color-primary-hover: #2563eb;
+
+  --color-dark-bg: #0f172a;
+  --color-dark-card: rgba(30, 41, 59, 0.7);
+
+  --font-display: 'Outfit', sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+
+  --animate-fade-in: fadeIn 0.5s ease-out forwards;
+
+  @keyframes fadeIn {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes drainBar {
+    from { width: 100%; }
+    to   { width: 0%; }
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-dark-bg text-slate-50 min-h-screen font-sans;
+    background-image:
+      radial-gradient(at 0% 0%, hsla(217, 100%, 7%, 1) 0, transparent 50%),
+      radial-gradient(at 100% 0%, hsla(217, 100%, 12%, 1) 0, transparent 50%),
+      radial-gradient(at 100% 100%, hsla(217, 100%, 5%, 1) 0, transparent 50%),
+      radial-gradient(at 0% 100%, hsla(217, 100%, 10%, 1) 0, transparent 50%);
+  }
+
+  h1,
+  h2,
+  h3,
+  .brand {
+    @apply font-display;
+  }
+}
+
+@layer components {
+  .glass-card {
+    @apply bg-dark-card backdrop-blur-md border border-white/10 rounded-2xl shadow-2xl;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center px-6 py-3 rounded-xl font-semibold transition-all duration-300 font-display cursor-pointer;
+  }
+
+  .btn-primary {
+    @apply bg-primary text-white hover:bg-primary-hover hover:-translate-y-0.5;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .btn-primary:hover {
+    box-shadow: 0 4px 20px rgba(59, 130, 246, 0.4);
+  }
+
+  .btn-outline {
+    @apply bg-transparent border border-white/10 text-slate-50 hover:bg-white/5 hover:border-white/20;
+  }
+
+  .container {
+    @apply max-w-7xl mx-auto px-4 sm:px-6 lg:px-8;
+  }
+}

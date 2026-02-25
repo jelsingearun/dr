@@ -1,0 +1,13 @@
+ear_threshold: 0.21
+blink_min_frames: 2
+perclos_window_sec: 60
+perclos_threshold: 0.4
+buffer_size: 30
+head_pitch_threshold_deg: 15
+heuristic_drowsy_frames: 15
+
+# Yawn detection parameters - RELAXED for better real-world detection
+mar_threshold: 0.50          # RELAXED: More sensitive to actual yawns
+yawn_consec_frames: 5        # RELAXED: 167ms confirmation (faster detection)
+min_mouth_width: 15          # RELAXED: 15px minimum (reduced from 25px)
+max_yawns_per_minute: 6      # Rate limit: max 6 yawns per minute (realistic human behavior)

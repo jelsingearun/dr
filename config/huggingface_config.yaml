@@ -1,0 +1,44 @@
+# Configuration for using Hugging Face models in the drowsiness detection system
+
+# Choose which approach to use:
+# 'heuristic': Rule-based (EAR, PERCLOS, head pose) - Fast, no training needed
+# 'cnn_lstm': Temporal CNN+LSTM - Requires training
+# 'huggingface': Pretrained Hugging Face model - Fast, good accuracy, no training
+detection_mode: "heuristic"
+
+# Hugging Face model settings (only used if detection_mode='huggingface')
+hf_models:
+  vit: "chbh7051/vit-driver-drowsiness-detection"  # Recommended: good balance
+  vit_alt: "chbh7051/driver-drowsiness-detection"
+  mobilevit: "mosesb/drowsiness-detection-mobileViT-v2"  # Lightweight
+  yolo: "mosesb/drowsiness-detection-yolo-cls"  # Alternative
+
+# Default model to use
+default_hf_model: "vit"
+
+# Inference settings
+hf_inference:
+  device: "cpu"  # 'cuda' if GPU available
+  confidence_threshold: 0.7  # Only alert if confidence > threshold
+  use_gpu: false  # Set to True for NVIDIA GPU
+
+# Post-processing
+hf_postprocessing:
+  smoothing_window: 5  # Frames to smooth predictions (reduce jitter)
+  min_consecutive_drowsy: 3  # Frames before triggering alert
+  alert_cooldown_sec: 2  # Cooldown before next alert
+
+# Data preparation settings (for fine-tuning)
+data_settings:
+  image_size: 224  # Input size for ViT/MobileViT
+  batch_size: 16
+  train_test_split: 0.8
+
+# Training settings (if fine-tuning locally)
+training_settings:
+  epochs: 5
+  learning_rate: 0.00002
+  warmup_steps: 500
+  weight_decay: 0.01
+  save_steps: 100
+  eval_steps: 100
