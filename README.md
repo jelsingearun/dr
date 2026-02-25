@@ -73,23 +73,40 @@ npm run dev
 ```
 RealTime_driver_drowsiness_detection/
 │
-├── src/                               # Backend Source Code
-│   ├── alerts/                       # Alert Management (Voice, Telegram)
-│   ├── camera/                       # Video stream and frame handling
-│   ├── detection/                    # MediaPipe Landmark Detection
-│   ├── features/                     # Heuristics (EAR, MAR, PERCLOS)
-│   ├── utils/                        # System Verification & Logging
-│   └── ...
+├── src/                               # Core Source Code
+│   ├── alerts/                       # Voice, Telegram & WhatsApp Alerts
+│   ├── camera/                       # Video streaming & frame overlay
+│   ├── database/                     # MongoDB connection & User Auth
+│   ├── detection/                    # FaceMesh & Landmark Logic
+│   ├── features/                     # EAR, MAR, PERCLOS & Blink Detectors
+│   ├── model/                        # Predictor logic & Temporal Buffer
+│   └── utils/                        # Police finder, Logger & Helpers
 │
-├── frontend/                          # React Frontend (Vite + Tailwind)
-│   ├── src/                          # Pages & Reusable Components
-│   └── package.json                  # Frontend Dependencies
+├── frontend/                          # React + Vite Frontend
+│   ├── src/                          # React Components, Pages & Hooks
+│   ├── public/                       # Static assets
+│   └── vite.config.js                # Build configuration
 │
-├── config/                            # YAML Configuration Files
-├── models/                            # Pre-trained Fallback Models (H5)
-├── web/                               # FastAPI Application Layer
-├── main.py                            # Application Entry Point
-├── requirements.txt                   # Python Dependencies
+├── config/                            # Global YAML Settings
+│   ├── alert_config.yaml             # Thresholds for alerts
+│   ├── camera_config.yaml            # Camera resolution & index
+│   └── model_config.yaml             # EAR/MAR/PERCLOS thresholds
+│
+├── tests/                             # Comprehensive Audit Suite
+│   ├── test_quality_audit.py         # 100% pass-rate quality tests
+│   ├── test_backend_api.py           # FastAPI endpoint validation
+│   └── test_selenium_e2e.py          # Selenium browser tests
+│
+├── training/                          # ML Research & Development
+│   ├── train_cnn.py                  # CNN model training script
+│   ├── train_lstm.py                 # LSTM sequence training
+│   └── fine_tune_huggingface.py      # ViT fine-tuning utilities
+│
+├── models/                            # Pre-trained H5 & PT models
+├── web/                               # FastAPI Web Server deployment
+├── main.py                            # Main Production Application
+├── train_model.py                     # Entry point for training
+├── requirements.txt                   # Exhaustive dependency list
 └── README.md                         # Project Documentation
 ```
 
