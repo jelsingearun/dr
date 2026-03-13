@@ -4,22 +4,22 @@ opencv-python==4.9.0.80
 mediapipe==0.10.18
 fastapi==0.109.2
 uvicorn==0.27.1
-python-multipart==0.0.9
+python-multipart==0.0.22
 PyYAML==6.0.1
 python-dotenv==1.2.1
-requests==2.31.0
+requests==2.32.4
 pydantic[email]==2.6.1
 email-validator==2.1.0.post1
 
 # --- Machine Learning & Models ---
 tensorflow==2.16.1
-protobuf==4.25.3
-transformers==4.36.2
-torch==2.2.2
+protobuf==5.29.6
+transformers==4.53.0
+torch==2.8.0
 datasets==2.16.1
 kaggle==1.5.16
-scikit-learn==1.4.2
-pillow==10.3.0
+scikit-learn==1.5.0
+pillow==12.1.1
 matplotlib==3.8.4
 
 # --- Alerts & Database ---
