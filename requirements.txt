@@ -1,0 +1,36 @@
+# --- Core Backend (FastAPI & Vision) ---
+numpy<2.0.0
+opencv-python==4.9.0.80
+mediapipe==0.10.18
+fastapi==0.109.2
+uvicorn==0.27.1
+python-multipart==0.0.9
+PyYAML==6.0.1
+python-dotenv==1.2.1
+requests==2.31.0
+pydantic[email]==2.6.1
+email-validator==2.1.0.post1
+
+# --- Machine Learning & Models ---
+tensorflow==2.16.1
+protobuf==4.25.3
+transformers==4.36.2
+torch==2.2.2
+datasets==2.16.1
+kaggle==1.5.16
+scikit-learn==1.4.2
+pillow==10.3.0
+matplotlib==3.8.4
+
+# --- Alerts & Database ---
+pyttsx3==2.98
+pymongo==4.9.2
+playsound==1.2.2
+
+# --- Development & Testing ---
+pytest==8.0.0
+pytest-asyncio==0.23.5
+playwright==1.41.2
+pytest-playwright==0.4.4
+selenium==4.17.2
+webdriver-manager==4.0.1

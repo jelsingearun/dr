@@ -1,0 +1,178 @@
+ÿþ============================= test session starts =============================
+platform win32 -- Python 3.12.3, pytest-8.0.0, pluggy-1.6.0 -- C:\Users\Admin\React\RealTime_driver_drowsiness_detection\.venv\Scripts\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\Admin\React\RealTime_driver_drowsiness_detection
+plugins: anyio-4.12.1, asyncio-0.23.5, base-url-2.1.0, playwright-0.7.2
+asyncio: mode=Mode.STRICT
+collecting ... collected 24 items
+
+tests/test_debug_selectors.py::test_dump_monitor_html[chromium] FAILED   [  4%]
+tests/test_debug_selectors.py::test_dump_dashboard_html[chromium] FAILED [  8%]
+tests/test_detection.py::test_face_detection_logic[chromium] FAILED      [ 12%]
+tests/test_frontend_playwright.py::TestAuth::test_signup_flow[chromium] PASSED [ 16%]
+tests/test_frontend_playwright.py::TestAuth::test_login_flow[chromium] PASSED [ 20%]
+tests/test_frontend_playwright.py::TestAuth::test_protected_route_redirect[chromium] PASSED [ 25%]
+tests/test_frontend_playwright.py::TestDashboard::test_dashboard_page_loads[chromium] PASSED [ 29%]
+tests/test_frontend_playwright.py::TestDashboard::test_summary_cards_visible[chromium] PASSED [ 33%]
+tests/test_frontend_playwright.py::TestDashboard::test_live_offline_indicator_shown[chromium] PASSED [ 37%]
+tests/test_frontend_playwright.py::TestDashboard::test_refresh_button_visible[chromium] PASSED [ 41%]
+tests/test_frontend_playwright.py::TestDashboard::test_refresh_triggers_api_call[chromium] PASSED [ 45%]
+tests/test_frontend_playwright.py::TestDashboard::test_download_report_button_visible[chromium] PASSED [ 50%]
+tests/test_frontend_playwright.py::TestDashboard::test_chart_svg_rendered[chromium] PASSED [ 54%]
+tests/test_frontend_playwright.py::TestDashboard::test_session_summary_labels[chromium] PASSED [ 58%]
+tests/test_frontend_playwright.py::TestMonitor::test_monitor_page_loads[chromium] PASSED [ 62%]
+tests/test_frontend_playwright.py::TestMonitor::test_backend_online_indicator[chromium] PASSED [ 66%]
+tests/test_frontend_playwright.py::TestMonitor::test_start_monitoring_button_present[chromium] PASSED [ 70%]
+tests/test_frontend_playwright.py::TestMonitor::test_start_monitoring_calls_backend[chromium] PASSED [ 75%]
+tests/test_frontend_playwright.py::TestMonitor::test_live_feed_appears_after_start[chromium] PASSED [ 79%]
+tests/test_frontend_playwright.py::TestMonitor::test_stop_monitoring_calls_backend[chromium] PASSED [ 83%]
+tests/test_frontend_playwright.py::TestMonitor::test_reset_session_data_calls_backend[chromium] PASSED [ 87%]
+tests/test_frontend_playwright.py::TestMonitor::test_stat_labels_on_monitor[chromium] PASSED [ 91%]
+tests/test_frontend_playwright.py::TestMonitor::test_fatigue_score_label_visible[chromium] PASSED [ 95%]
+tests/test_frontend_playwright.py::TestMonitor::test_voice_alerts_toggle_visible[chromium] PASSED [100%]
+
+================================== FAILURES ===================================
+______________________ test_dump_monitor_html[chromium] _______________________
+
+page = <Page url='about:blank'>
+
+    def test_dump_monitor_html(page: Page):
+>       page.goto("http://localhost:3000/monitor", wait_until="networkidle", timeout=15000)
+
+tests\test_debug_selectors.py:10: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+.venv\Lib\site-packages\playwright\sync_api\_generated.py:9054: in goto
+    self._sync(
+.venv\Lib\site-packages\playwright\_impl\_page.py:552: in goto
+    return await self._main_frame.goto(**locals_to_params(locals()))
+.venv\Lib\site-packages\playwright\_impl\_frame.py:153: in goto
+    await self._channel.send(
+.venv\Lib\site-packages\playwright\_impl\_connection.py:69: in send
+    return await self._connection.wrap_api_call(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <playwright._impl._connection.Connection object at 0x00000165DB61F710>
+cb = <function Channel.send.<locals>.<lambda> at 0x00000165DE5B9BC0>
+is_internal = False, title = None
+
+    async def wrap_api_call(
+        self, cb: Callable[[], Any], is_internal: bool = False, title: str = None
+    ) -> Any:
+        if self._api_zone.get():
+            return await cb()
+        task = asyncio.current_task(self._loop)
+        st: List[inspect.FrameInfo] = getattr(
+            task, "__pw_stack__", None
+        ) or inspect.stack(0)
+    
+        parsed_st = _extract_stack_trace_information_from_stack(st, is_internal, title)
+        self._api_zone.set(parsed_st)
+        try:
+            return await cb()
+        except Exception as error:
+>           raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+E           playwright._impl._errors.Error: Page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:3000/monitor
+E           Call log:
+E             - navigating to "http://localhost:3000/monitor", waiting until "networkidle"
+
+.venv\Lib\site-packages\playwright\_impl\_connection.py:559: Error
+_____________________ test_dump_dashboard_html[chromium] ______________________
+
+page = <Page url='about:blank'>
+
+    def test_dump_dashboard_html(page: Page):
+>       page.goto("http://localhost:3000/dashboard", wait_until="networkidle", timeout=15000)
+
+tests\test_debug_selectors.py:23: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+.venv\Lib\site-packages\playwright\sync_api\_generated.py:9054: in goto
+    self._sync(
+.venv\Lib\site-packages\playwright\_impl\_page.py:552: in goto
+    return await self._main_frame.goto(**locals_to_params(locals()))
+.venv\Lib\site-packages\playwright\_impl\_frame.py:153: in goto
+    await self._channel.send(
+.venv\Lib\site-packages\playwright\_impl\_connection.py:69: in send
+    return await self._connection.wrap_api_call(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <playwright._impl._connection.Connection object at 0x00000165DB61F710>
+cb = <function Channel.send.<locals>.<lambda> at 0x00000165DE684FE0>
+is_internal = False, title = None
+
+    async def wrap_api_call(
+        self, cb: Callable[[], Any], is_internal: bool = False, title: str = None
+    ) -> Any:
+        if self._api_zone.get():
+            return await cb()
+        task = asyncio.current_task(self._loop)
+        st: List[inspect.FrameInfo] = getattr(
+            task, "__pw_stack__", None
+        ) or inspect.stack(0)
+    
+        parsed_st = _extract_stack_trace_information_from_stack(st, is_internal, title)
+        self._api_zone.set(parsed_st)
+        try:
+            return await cb()
+        except Exception as error:
+>           raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+E           playwright._impl._errors.Error: Page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:3000/dashboard
+E           Call log:
+E             - navigating to "http://localhost:3000/dashboard", waiting until "networkidle"
+
+.venv\Lib\site-packages\playwright\_impl\_connection.py:559: Error
+_____________________ test_face_detection_logic[chromium] _____________________
+
+page = <Page url='about:blank'>
+
+    def test_face_detection_logic(page: Page):
+        """
+        F3.1 Verification:
+        Asserts that the system detects a face when fed a perfect static image.
+        If this passes, the CV pipeline is correct.
+        If this fails, MediaPipe/Code is broken.
+        """
+        # 1. Navigate to Monitor
+>       page.goto(f"{BASE_URL}/monitor")
+
+tests\test_detection.py:15: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+.venv\Lib\site-packages\playwright\sync_api\_generated.py:9054: in goto
+    self._sync(
+.venv\Lib\site-packages\playwright\_impl\_page.py:552: in goto
+    return await self._main_frame.goto(**locals_to_params(locals()))
+.venv\Lib\site-packages\playwright\_impl\_frame.py:153: in goto
+    await self._channel.send(
+.venv\Lib\site-packages\playwright\_impl\_connection.py:69: in send
+    return await self._connection.wrap_api_call(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <playwright._impl._connection.Connection object at 0x00000165DB61F710>
+cb = <function Channel.send.<locals>.<lambda> at 0x00000165DE698900>
+is_internal = False, title = None
+
+    async def wrap_api_call(
+        self, cb: Callable[[], Any], is_internal: bool = False, title: str = None
+    ) -> Any:
+        if self._api_zone.get():
+            return await cb()
+        task = asyncio.current_task(self._loop)
+        st: List[inspect.FrameInfo] = getattr(
+            task, "__pw_stack__", None
+        ) or inspect.stack(0)
+    
+        parsed_st = _extract_stack_trace_information_from_stack(st, is_internal, title)
+        self._api_zone.set(parsed_st)
+        try:
+            return await cb()
+        except Exception as error:
+>           raise rewrite_error(error, f"{parsed_st['apiName']}: {error}") from None
+E           playwright._impl._errors.Error: Page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:3000/monitor
+E           Call log:
+E             - navigating to "http://127.0.0.1:3000/monitor", waiting until "load"
+
+.venv\Lib\site-packages\playwright\_impl\_connection.py:559: Error
+=========================== short test summary info ===========================
+FAILED tests/test_debug_selectors.py::test_dump_monitor_html[chromium] - play...
+FAILED tests/test_debug_selectors.py::test_dump_dashboard_html[chromium] - pl...
+FAILED tests/test_detection.py::test_face_detection_logic[chromium] - playwri...
+================== 3 failed, 21 passed in 106.23s (0:01:46) ===================

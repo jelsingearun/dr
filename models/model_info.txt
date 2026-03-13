@@ -1,0 +1,6 @@
+Models:
+- cnn_model.h5: CNN for spatial features (optional)
+- lstm_model.h5: LSTM for temporal modeling (optional)
+- drowsiness_model.h5: Combined CNN+LSTM final classifier
+
+If absent, the app falls back to heuristic detection.

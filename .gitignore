@@ -1,0 +1,75 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.pyc
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+.venv/
+.venv_final/
+venv/
+env/
+ENV/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/build_error.txt
+frontend/build_log*.txt
+frontend/build_log_final.txt
+frontend/package-lock.json
+
+# Large model files (tracked via Git LFS or excluded)
+models/*.h5
+models/*.pkl
+models/*.pt
+models/*.onnx
+
+# Logs
+*.log
+*.err
+backend.log
+backend.err
+backend_audit.log
+playwright_results.txt
+
+# Jupyter notebooks checkpoints
+.ipynb_checkpoints/
+DDD_finalProject.ipynb
+
+# Session / CSV outputs
+session_report.csv
+
+# Media recordings
+*.mp4
+*.avi
+*.mkv
+
+# IDE / OS
+.vscode/
+.idea/
+*.DS_Store
+Thumbs.db
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Test / debug scratch files
+test_mediapipe_debug.py
+deterministic_validation.py
+verify_detection.py
+
+# Scripts (keep if needed, else ignore)
+# scripts/
+
+# Build outputs
+*.spec
