@@ -19,9 +19,13 @@ class YawnDetector:
     - p4, p6: Upper Right (267) and Lower Right (314)
     """
     
-    def __init__(self, mar_threshold=0.60, consec_frames=90, min_mouth_width=15, 
+    def __init__(self, mar_threshold=0.60, consec_frames=90, min_mouth_width=15,
                  max_yawns_per_minute=4,
-                 min_inner_gap_px=15):
+                 min_inner_gap_px=15,
+                 max_mar_variance=0.035,
+                 hold_ratio=0.80,
+                 max_width_change_ratio=0.70,
+                 max_drop_frames=3):
         """
         Yawn detector tuned to require 3 continuous seconds of fully open mouth.
         
@@ -35,7 +39,12 @@ class YawnDetector:
         self.consec_frames = consec_frames
         self.min_mouth_width = min_mouth_width
         self.min_inner_gap_px = min_inner_gap_px
+        self.max_mar_variance = max_mar_variance
+        self.hold_ratio = hold_ratio
+        self.max_width_change_ratio = max_width_change_ratio
+        self.max_drop_frames = max(0, int(max_drop_frames))
         self.frame_counter = 0
+        self._below_threshold_streak = 0
         self.total_yawns = 0
         self.is_yawning = False
         self.last_yawn_frame = 0
@@ -49,7 +58,12 @@ class YawnDetector:
         # Landmark consistency tracking
         self.prev_mar = 0.0
         self.mar_history = []
-        self.max_history = 10  # Track last 10 MAR values
+        # Only tracks above-threshold MAR values from the current active yawn window.
+        # Kept separate from mar_history so _is_sustained_yawn() is never contaminated
+        # by sub-threshold frames (e.g. drop frames tolerated by max_drop_frames).
+        self.yawn_window_mar = []
+        # Keep enough history to evaluate sustained yawn windows.
+        self.max_history = max(10, self.consec_frames + 5)
         self.prev_mouth_width = 0
         
     def _validate_landmarks(self, mouth_points):
@@ -101,7 +115,7 @@ class YawnDetector:
         percent_change = abs(mouth_width - self.prev_mouth_width) / (self.prev_mouth_width + 1)
         self.prev_mouth_width = mouth_width
         
-        if percent_change > 0.40:
+        if percent_change > self.max_width_change_ratio:
             return False  # Too much change - likely tracking error
         
         return True
@@ -171,7 +185,9 @@ class YawnDetector:
     
     def _is_sustained_yawn(self):
         """
-        Check if current MAR history shows sustained high opening (genuine yawn).
+        Check if current yawn window shows sustained high opening (genuine yawn).
+        Uses yawn_window_mar which only contains above-threshold values from the
+        current active window, so sub-threshold drop frames cannot contaminate it.
         
         Key distinction from talking:
         - Talking: rapid ups/downs in MAR, HIGH variance
@@ -180,16 +196,16 @@ class YawnDetector:
         Returns:
             Boolean indicating if this is a sustained yawn
         """
-        if len(self.mar_history) < self.consec_frames:
+        if len(self.yawn_window_mar) < self.consec_frames:
             return False
         
-        # Get last N MAR values
-        recent_mar = self.mar_history[-self.consec_frames:]
+        # Get last N above-threshold MAR values from active window
+        recent_mar = self.yawn_window_mar[-self.consec_frames:]
         
-        # All recent values should be above threshold
-        all_above_threshold = all(m > self.mar_threshold for m in recent_mar)
-        
-        if not all_above_threshold:
+        # Natural yawns can fluctuate a bit, so require a high ratio above threshold
+        # instead of requiring every single frame to be above threshold.
+        above_threshold = sum(1 for m in recent_mar if m > self.mar_threshold)
+        if above_threshold < int(len(recent_mar) * 0.80):
             return False
         
         # Check sustained (values don't drop too much)
@@ -205,9 +221,23 @@ class YawnDetector:
         variance = sum((m - mean_mar) ** 2 for m in recent_mar) / len(recent_mar)
         
         # If variance is too high, the mouth is oscillating rapidly = talking, not yawning
-        # Typical thresholds: yawning variance < 0.005, talking variance > 0.01
-        if variance > 0.008:
+        # Typical thresholds: yawning variance is lower than talking, but allow
+        # moderate movement variation from real-time landmark jitter.
+        if variance > self.max_mar_variance:
             return False  # Too much oscillation = talking pattern
+
+        # Hold-phase validation: in the latest part of the window, mouth should
+        # remain open and reasonably steady. This helps reject talking bursts.
+        hold_window = max(8, int(self.consec_frames * 0.35))
+        tail = recent_mar[-hold_window:]
+        tail_above = sum(1 for m in tail if m > self.mar_threshold * 0.95)
+        if tail_above < int(len(tail) * self.hold_ratio):
+            return False
+
+        tail_mean = sum(tail) / len(tail)
+        tail_var = sum((m - tail_mean) ** 2 for m in tail) / len(tail)
+        if tail_var > (self.max_mar_variance * 0.8):
+            return False
         
         return True
     
@@ -256,15 +286,25 @@ class YawnDetector:
         # Step 1: Get MAR (includes all validation checks)
         mar = self.calculate_mar(mouth_points)
         
-        # Step 2: If MAR is invalid/too low, definitely not yawning
+        # Step 2: If MAR is invalid/too low, likely not yawning.
+        # Allow a few drop frames to tolerate landmark jitter and avoid reset loops.
         if mar <= 0 or mar < self.mar_threshold:
-            # Reset yawn detection
-            if self.frame_counter > 0:
-                self.frame_counter = 0
+            self._below_threshold_streak += 1
+            if self._below_threshold_streak > self.max_drop_frames:
+                if self.frame_counter > 0:
+                    self.frame_counter = 0
+                    self.yawn_window_mar = []  # Reset the clean window on genuine reset
+                self._below_threshold_streak = 0
             self.is_yawning = False
             return False, self.total_yawns, mar
+
+        self._below_threshold_streak = 0
         
-        # Step 3: MAR is high - start counting frames
+        # Step 3: MAR is high - accumulate into the clean yawn window and count frames
+        self.yawn_window_mar.append(mar)
+        # Bound the window to avoid unbounded growth during very long yawns
+        if len(self.yawn_window_mar) > self.consec_frames + 10:
+            self.yawn_window_mar = self.yawn_window_mar[-(self.consec_frames + 10):]
         self.frame_counter += 1
         
         # Step 4: Check if we have enough consecutive high frames
@@ -274,7 +314,7 @@ class YawnDetector:
                 # Step 6: Check cooldown to prevent duplicates
                 if not self.is_yawning:
                     # Not currently yawning AND enough time has passed since last yawn
-                    if (frame_count - self.last_yawn_frame) > self.yawn_cooldown:
+                    if self.last_yawn_frame == 0 or (frame_count - self.last_yawn_frame) > self.yawn_cooldown:
                         # Step 7: Check rate limit (realistic yawn frequency)
                         if self._check_rate_limit(frame_count):
                             self.is_yawning = True
@@ -296,5 +336,22 @@ class YawnDetector:
     def reset(self):
         """Reset yawn counter and state."""
         self.frame_counter = 0
+        self._below_threshold_streak = 0
         self.total_yawns = 0
         self.is_yawning = False
+        self.last_yawn_frame = 0
+        self.yawn_timestamps = []
+        self.prev_mar = 0.0
+        self.mar_history = []
+        self.yawn_window_mar = []
+        self.prev_mouth_width = 0
+
+    def reset_transient_state(self):
+        """Clear in-progress yawn window state while preserving total counters."""
+        self.frame_counter = 0
+        self._below_threshold_streak = 0
+        self.is_yawning = False
+        self.prev_mar = 0.0
+        self.mar_history = []
+        self.yawn_window_mar = []
+        self.prev_mouth_width = 0

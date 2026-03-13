@@ -1,18 +1,20 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Activity, Clock, TrendingUp, AlertTriangle, Download, RefreshCw } from 'lucide-react';
+import axios from 'axios';
 
 const Dashboard = () => {
   const [sessionData, setSessionData] = useState([]);
+  const [policeLogs, setPoliceLogs] = useState([]);
+  const [liveTimeline, setLiveTimeline] = useState([]);
   const [loading, setLoading] = useState(true);
   const [liveStats, setLiveStats] = useState(null);
   const [lastSync, setLastSync] = useState(null);
 
   const fetchHistory = useCallback(async () => {
     try {
-      const response = await fetch('/api/history');
-      if (!response.ok) throw new Error('Failed to fetch history');
-      const data = await response.json();
+      const response = await axios.get('/api/history');
+      const data = response.data;
 
       const formattedData = data.map(item => ({
         time: new Date(item.timestamp * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
@@ -42,21 +44,48 @@ const Dashboard = () => {
 
   const fetchLiveStats = useCallback(async () => {
     try {
-      const r = await fetch('/stats');
-      if (!r.ok) throw new Error('Failed to fetch stats');
-      setLiveStats(await r.json());
-    } catch (_) {
+      const response = await axios.get('/stats');
+      const stats = response.data;
+      setLiveStats(stats);
+
+      // Keep a rolling, real-time timeline for KPI cards.
+      setLiveTimeline(prev => {
+        const next = [
+          ...prev,
+          {
+            timestamp: Date.now() / 1000,
+            status: stats.status ?? 'ALERT',
+            fatigueScore: Number(stats.fatigueScore ?? 0),
+            drowsinessProb: Number(stats.drowsinessProb ?? 0),
+          }
+        ];
+        return next.slice(-1800); // ~1 hour at 2s polling
+      });
+    } catch (error) {
+      console.error('Error fetching stats:', error);
       setLiveStats(null);
+    }
+  }, []);
+
+  const fetchPoliceLogs = useCallback(async () => {
+    try {
+      const response = await axios.get('/api/police-alerts');
+      const data = response.data;
+      setPoliceLogs(Array.isArray(data) ? data : []);
+    } catch (_) {
+      setPoliceLogs([]);
     }
   }, []);
 
   useEffect(() => {
     fetchHistory();
     fetchLiveStats();
+    fetchPoliceLogs();
     const histInterval = setInterval(fetchHistory, 5000);
     const statsInterval = setInterval(fetchLiveStats, 2000);
-    return () => { clearInterval(histInterval); clearInterval(statsInterval); };
-  }, [fetchHistory, fetchLiveStats]);
+    const policeInterval = setInterval(fetchPoliceLogs, 5000);
+    return () => { clearInterval(histInterval); clearInterval(statsInterval); clearInterval(policeInterval); };
+  }, [fetchHistory, fetchLiveStats, fetchPoliceLogs]);
 
   const handleDownload = () => {
     if (!sessionData.length) { alert("No session data to download."); return; }
@@ -94,19 +123,23 @@ const Dashboard = () => {
     URL.revokeObjectURL(url);
   };
 
-  // Derive summary stats from history + live data
-  const alertCount = sessionData.filter(d => d.alert).length;
-  const avgVigilance = sessionData.length
-    ? Math.max(0, 100 - (sessionData.reduce((a, d) => a + d.fatigue, 0) / sessionData.length)).toFixed(0)
+  // Derive top KPI cards from real-time timeline instead of persisted history.
+  const hasLiveTimeline = liveTimeline.length > 0;
+  const snapshotCount = hasLiveTimeline ? liveTimeline.length : 0;
+  const alertCount = hasLiveTimeline
+    ? liveTimeline.filter(d => d.status === 'DROWSY').length
+    : 0;
+  const avgVigilance = hasLiveTimeline
+    ? Math.max(0, 100 - (liveTimeline.reduce((a, d) => a + d.fatigueScore, 0) / liveTimeline.length)).toFixed(0)
     : (liveStats ? Math.max(0, 100 - liveStats.fatigueScore).toFixed(0) : '--');
   const riskProb = liveStats ? liveStats.drowsinessProb.toFixed(2) : '--';
-  const safePercent = sessionData.length
-    ? Math.round((sessionData.filter(d => !d.alert).length / sessionData.length) * 100)
+  const safePercent = hasLiveTimeline
+    ? Math.round((liveTimeline.filter(d => d.status !== 'DROWSY').length / liveTimeline.length) * 100)
     : (liveStats ? Math.max(0, 100 - Math.round(liveStats.fatigueScore)) : 85);
 
   const summaryCards = [
-    { title: 'Session Snapshots', value: sessionData.length.toString() || '0', subtitle: 'History records', icon: <Clock /> },
-    { title: 'Alerts Triggered', value: alertCount.toString(), subtitle: 'Drowsy events', icon: <AlertTriangle className="text-red-400" /> },
+    { title: 'Session Snapshots', value: snapshotCount.toString(), subtitle: 'Live records', icon: <Clock /> },
+    { title: 'Alerts Triggered', value: alertCount.toString(), subtitle: 'Live drowsy events', icon: <AlertTriangle className="text-red-400" /> },
     { title: 'Avg. Vigilance', value: `${avgVigilance}%`, subtitle: 'Lower means fatigued', icon: <TrendingUp className="text-green-400" /> },
     { title: 'Risk Probability', value: riskProb, subtitle: liveStats ? (liveStats.driverState === 'drowsy' ? '⚠️ Drowsy' : 'Status OK') : 'Offline', icon: <Activity /> },
   ];
@@ -172,7 +205,7 @@ const Dashboard = () => {
             </h3>
             <span className="text-xs text-slate-500">{sessionData.length} data points</span>
           </div>
-          <div className="h-[350px] w-full min-h-[350px]">
+          <div className="h-87.5 w-full min-h-87.5">
             {loading ? (
               <div className="w-full h-full flex items-center justify-center text-slate-500">Loading history...</div>
             ) : sessionData.length === 0 ? (
@@ -215,8 +248,8 @@ const Dashboard = () => {
             <Activity size={20} className="text-primary" />
             Session Summary
           </h3>
-          <div className="flex-grow flex items-center justify-center py-6">
-            <div className="relative w-56 h-56 rounded-full border-[16px] border-slate-800/50 flex items-center justify-center shadow-inner">
+          <div className="grow flex items-center justify-center py-6">
+            <div className="relative w-56 h-56 rounded-full border-16 border-slate-800/50 flex items-center justify-center shadow-inner">
               <svg className="absolute inset-0 w-full h-full -rotate-90" viewBox="0 0 100 100">
                 <circle cx="50" cy="50" r="40" fill="none" stroke="#1e293b" strokeWidth="10" />
                 <circle
@@ -258,6 +291,60 @@ const Dashboard = () => {
             </div>
           </div>
         </div>
+      </div>
+
+      <div className="glass-card p-8 bg-dark-card/50">
+        <div className="flex items-center justify-between mb-6">
+          <h3 className="text-xl font-bold text-white flex items-center gap-2">
+            <AlertTriangle size={20} className="text-red-400" />
+            Police Alert Logs
+          </h3>
+          <span className="text-xs text-slate-500">{policeLogs.length} recent entries</span>
+        </div>
+
+        {policeLogs.length === 0 ? (
+          <div className="bg-white/5 border border-white/10 rounded-xl p-5 text-sm text-slate-400">
+            No police alerts dispatched yet.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-slate-400 border-b border-white/10">
+                  <th className="text-left py-3 pr-3 font-semibold">Time</th>
+                  <th className="text-left py-3 pr-3 font-semibold">Station</th>
+                  <th className="text-left py-3 pr-3 font-semibold">Location</th>
+                  <th className="text-left py-3 font-semibold">Message</th>
+                </tr>
+              </thead>
+              <tbody>
+                {policeLogs.map((log, idx) => (
+                  <tr key={`${log.timestamp}-${idx}`} className="border-b border-white/5 align-top">
+                    <td className="py-3 pr-3 text-slate-300 whitespace-nowrap">
+                      {new Date((log.timestamp ?? 0) * 1000).toLocaleString()}
+                    </td>
+                    <td className="py-3 pr-3 text-slate-200">{log.station || 'Unknown'}</td>
+                    <td className="py-3 pr-3">
+                      {log.location_link ? (
+                        <a
+                          href={log.location_link}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-blue-400 hover:text-blue-300 underline"
+                        >
+                          Open Map
+                        </a>
+                      ) : (
+                        <span className="text-slate-500">N/A</span>
+                      )}
+                    </td>
+                    <td className="py-3 text-slate-300 wrap-break-word max-w-xl">{log.message || '-'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

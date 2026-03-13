@@ -18,6 +18,9 @@ const Monitor = () => {
   const [telegramToast, setTelegramToast] = useState({ visible: false, message: '', level: 'WARNING' });
   const toastTimer = useRef(null);
   const lastAlertTime = useRef(0);
+  const lastPopupTime = useRef(0);
+  const lastStatus = useRef('ALERT');
+  const lastPolicePopupAt = useRef(0);
 
   const pollInterval = useRef(null);
   const locationWatchId = useRef(null);
@@ -25,9 +28,12 @@ const Monitor = () => {
 
   const [backendStatus, setBackendStatus] = useState('unknown');
 
-  const showTelegramToast = (message) => {
-    const level = message.includes('CRITICAL') ? 'CRITICAL'
-                 : message.includes('Warning') ? 'WARNING' : 'CAUTION';
+  const showAlertToast = (message, explicitLevel = null) => {
+    const level = explicitLevel || (
+      message.includes('CRITICAL') ? 'CRITICAL'
+      : message.includes('Warning') ? 'WARNING'
+      : 'CAUTION'
+    );
     setTelegramToast({ visible: true, message, level });
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => {
@@ -72,11 +78,32 @@ const Monitor = () => {
       const newStats = response.data;
       setStats(newStats);
       setBackendStatus('online');
+      if (typeof newStats.monitoring === 'boolean') {
+        setIsMonitoring(newStats.monitoring);
+      }
 
       // Show popup if Telegram alert was just sent
       if (newStats.telegramAlert && newStats.telegramAlert.sent) {
-        showTelegramToast(newStats.telegramAlert.message);
+        showAlertToast(newStats.telegramAlert.message);
+        const now = Date.now();
+        if (now - lastPolicePopupAt.current > 3000) {
+          window.alert('Dummy Popup: Alert sent to the police station.');
+          lastPolicePopupAt.current = now;
+        }
+      } else {
+        const now = Date.now();
+        const enteredDrowsy = lastStatus.current !== 'DROWSY' && newStats.status === 'DROWSY';
+        const periodicDrowsy = newStats.status === 'DROWSY' && (now - lastPopupTime.current > 10000);
+        if (newStats.monitoring && (enteredDrowsy || periodicDrowsy)) {
+          const level = Number(newStats.fatigueScore || 0) >= 85 ? 'CRITICAL' : 'WARNING';
+          showAlertToast(
+            `Driver drowsiness detected. Fatigue score ${Math.round(Number(newStats.fatigueScore || 0))}/100.`,
+            level
+          );
+          lastPopupTime.current = now;
+        }
       }
+      lastStatus.current = newStats.status;
 
       // Voice Alert Logic — use ref so the closure always sees latest value
       if (voiceEnabledRef.current && newStats.status === 'DROWSY') {
@@ -121,7 +148,7 @@ const Monitor = () => {
     try {
       await axios.get('/start-monitoring');
       setIsMonitoring(true);
-      pollInterval.current = setInterval(fetchStats, 1000);
+      await fetchStats();
     } catch (error) {
       console.error('Error starting monitoring:', error);
       alert("Failed to start monitoring. Is the backend running?");
@@ -131,10 +158,22 @@ const Monitor = () => {
   const stopMonitoring = async () => {
     // Optimistic update: ensure UI reflects stopped state immediately
     setIsMonitoring(false);
-    if (pollInterval.current) clearInterval(pollInterval.current);
     
     try {
       await axios.get('/stop-monitoring');
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+      setTelegramToast({ visible: false, message: '', level: 'WARNING' });
+      setStats(prev => ({
+        ...prev,
+        status: 'ALERT',
+        blinkCount: 0,
+        blinkCountPerMin: 0,
+        yawnCount: 0,
+        drowsinessProb: 0,
+        fatigueScore: 0,
+        faceDetected: false,
+        isYawning: false,
+      }));
     } catch (error) {
       console.error('Error stopping monitoring:', error);
       // Optional: revert if request strictly failed, but usually better to let user retry start
@@ -165,11 +204,36 @@ const Monitor = () => {
     };
   }, []);
 
+  useEffect(() => {
+    if (isMonitoring) {
+      if (!pollInterval.current) {
+        pollInterval.current = setInterval(fetchStats, 400);
+      }
+    } else if (pollInterval.current) {
+      clearInterval(pollInterval.current);
+      pollInterval.current = null;
+    }
+
+    return () => {
+      if (pollInterval.current) {
+        clearInterval(pollInterval.current);
+        pollInterval.current = null;
+      }
+    };
+  }, [isMonitoring]);
+
   const getStatusColor = () => {
     if (!stats.faceDetected) return 'text-slate-500';
     if (stats.status === 'DROWSY') return 'text-red-500';
     return 'text-green-500';
   };
+
+  const derivedRiskPercent = Math.round(
+    Math.max(
+      Number(stats.drowsinessProb || 0) * 100,
+      stats.status === 'DROWSY' ? 60 : 0
+    )
+  );
 
   // ── Telegram Toast Popup ─────────────────────────────────────────────────
   const toastColors = {
@@ -200,19 +264,19 @@ const Monitor = () => {
     >
       <div className={`rounded-xl border backdrop-blur-xl shadow-2xl px-4 py-3 flex gap-3 items-start ${toastColors[telegramToast.level] || toastColors.WARNING}`}>
         {/* Telegram icon */}
-        <div className="flex-shrink-0 mt-0.5 flex flex-col items-center gap-1">
+        <div className="shrink-0 mt-0.5 flex flex-col items-center gap-1">
           <span className="text-xl">{toastIcons[telegramToast.level]}</span>
           <Send size={13} className="text-white/70" />
         </div>
         {/* Content */}
         <div className="flex-1 min-w-0">
           <p className="text-white font-bold text-sm tracking-wide mb-0.5">Telegram Alert Sent</p>
-          <p className="text-white/85 text-xs leading-relaxed break-words">{telegramToast.message}</p>
+          <p className="text-white/85 text-xs leading-relaxed wrap-break-word">{telegramToast.message}</p>
         </div>
         {/* Dismiss */}
         <button
           onClick={() => { clearTimeout(toastTimer.current); setTelegramToast(t => ({ ...t, visible: false })); }}
-          className="flex-shrink-0 text-white/60 hover:text-white transition-colors mt-0.5"
+          className="shrink-0 text-white/60 hover:text-white transition-colors mt-0.5"
           aria-label="Dismiss"
         >
           <X size={16} />
@@ -279,15 +343,15 @@ const Monitor = () => {
             )}
             
             {/* Grid overlay for tech feel */}
-            <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.03)_1px,transparent_1px)] bg-[size:40px_40px] pointer-events-none" />
+            <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.03)_1px,transparent_1px)] bg-size-[40px_40px] pointer-events-none" />
           </div>
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <StatMiniCard label="Face Detected" value={stats.faceDetected ? 'Yes' : 'No'} icon={<UserCheck size={18} />} active={stats.faceDetected} />
-          <StatMiniCard label="Blink Count" value={stats.blinkCountPerMin} icon={<Eye size={18} />} />
+          <StatMiniCard label="Blink Count" value={stats.blinkCount ?? 0} icon={<Eye size={18} />} />
           <StatMiniCard label="Yawn Count" value={stats.yawnCount} icon={<RotateCcw size={18} />} />
-          <StatMiniCard label="Risk Level" value={`${Math.round(stats.drowsinessProb * 100)}%`} icon={<Activity size={18} />} danger={stats.drowsinessProb > 0.6} />
+          <StatMiniCard label="Risk Level" value={`${derivedRiskPercent}%`} icon={<Activity size={18} />} danger={derivedRiskPercent >= 60} />
         </div>
       </div>
 

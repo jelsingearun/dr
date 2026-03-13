@@ -5,9 +5,42 @@ class Predictor:
         self.model = model
         self.cfg = cfg
         self._drowsy_streak = 0
+        self._model_drowsy_streak = 0
         import os
         # Check if fallback is enabled via .env
         self._use_model = os.getenv("ENABLE_CNN_LSTM_FALLBACK", "true").lower() == "true"
+
+    def _max_consecutive_low_ear(self, seq):
+        """Return longest run of frames where EAR is below threshold."""
+        ear_threshold = self.cfg.get("ear_threshold", 0.21)
+        best = 0
+        current = 0
+        for sample in seq:
+            ear = sample[0]
+            if ear < ear_threshold:
+                current += 1
+                if current > best:
+                    best = current
+            else:
+                current = 0
+        return best
+
+    def _confirm_drowsy(self, status, prob):
+        """Debounce drowsy classification to avoid one-blink false positives."""
+        confirm_frames = max(1, int(self.cfg.get("drowsy_confirm_frames", 1)))
+        if status == "DROWSY":
+            self._drowsy_streak += 1
+            if self._drowsy_streak >= confirm_frames:
+                return "DROWSY", prob
+            return "ALERT", 0.0
+
+        self._drowsy_streak = 0
+        return status, prob
+
+    def reset_transient_state(self):
+        """Clear short-term streak state while preserving model/config references."""
+        self._drowsy_streak = 0
+        self._model_drowsy_streak = 0
 
     def predict(self, buffer, perclos, is_yawning=False, blink_bpm=0, head_pitch_deg=0):
         """
@@ -38,8 +71,15 @@ class Predictor:
             y = self.model.predict(seq)
             if y is not None:
                 prob_drowsy = float(y[0][0]) if hasattr(y, "__getitem__") else float(y)
-                # Model threshold 0.40
-                status_model = "DROWSY" if prob_drowsy >= 0.40 else "ALERT"
+                model_threshold = float(self.cfg.get("model_drowsy_threshold", 0.65))
+                model_confirm = max(1, int(self.cfg.get("model_confirm_frames", 3)))
+
+                if prob_drowsy >= model_threshold:
+                    self._model_drowsy_streak += 1
+                else:
+                    self._model_drowsy_streak = 0
+
+                status_model = "DROWSY" if self._model_drowsy_streak >= model_confirm else "ALERT"
                 
                 if status_model == "DROWSY":
                     from src.utils.logger import get_logger
@@ -57,30 +97,36 @@ class Predictor:
         seq = buffer.as_sequence()
         if not seq:
             return "ALERT", 0.0, "Wait for buffer"
-            
+
+        raw_status = "ALERT"
+        raw_prob = 0.0
+        reason = "Normal"
+
         # 1. PERCLOS Threshold (Primary Heuristic)
         if perclos > self.cfg.get("perclos_threshold", 0.4):
-            return "DROWSY", 0.6, "PERCLOS"
+            raw_status, raw_prob, reason = "DROWSY", 0.6, "PERCLOS"
 
         # 2. Yawning (Behavioral Heuristic)
-        if is_yawning:
-            return "DROWSY", 0.5, "Yawn"
+        elif is_yawning:
+            raw_status, raw_prob, reason = "DROWSY", 0.5, "Yawn"
 
         # 3. Head Pose / Nodding (Physical Heuristic)
-        if abs(head_pitch_deg) > self.cfg.get("head_pitch_threshold_deg", 15):
-            return "DROWSY", 0.5, "Head Nod"
+        elif abs(head_pitch_deg) > self.cfg.get("head_pitch_threshold_deg", 15):
+            raw_status, raw_prob, reason = "DROWSY", 0.5, "Head Nod"
 
         # 4. Excessive Blinking or Prolonged Closure
-        ear_vals = [s[0] for s in seq]
-        low_ear_frames = sum(1 for e in ear_vals if e < self.cfg.get("ear_threshold", 0.21))
-        
-        # Prolonged eye closure (streak in buffer)
-        if low_ear_frames > self.cfg.get("heuristic_drowsy_frames", 15):
-             return "DROWSY", 0.4, "Low EAR Streak"
+        elif self._max_consecutive_low_ear(seq) >= self.cfg.get("heuristic_drowsy_frames", 15):
+            # Require sustained consecutive closure plus elevated closure context.
+            closed_ratio = sum(1 for s in seq if len(s) > 2 and float(s[2]) > 0.5) / float(len(seq))
+            min_perclos = float(self.cfg.get("low_ear_min_perclos", 0.15))
+            min_closed_ratio = float(self.cfg.get("low_ear_min_closed_ratio", 0.45))
+            if perclos >= min_perclos and closed_ratio >= min_closed_ratio:
+                raw_status, raw_prob, reason = "DROWSY", 0.4, "Low EAR Streak"
 
         # 5. Abnormal Blink Rate (e.g. > 30 BPM might indicate fatigue fighting)
         # Note: Threshold 30 BPM is just an example, can be adjusted in config
-        if blink_bpm > self.cfg.get("max_blink_bpm", 30):
-            return "DROWSY", 0.4, "High Blink Rate"
+        elif blink_bpm > self.cfg.get("max_blink_bpm", 40):
+            raw_status, raw_prob, reason = "DROWSY", 0.4, "High Blink Rate"
 
-        return "ALERT", 0.0, "Normal"
+        status, prob = self._confirm_drowsy(raw_status, raw_prob)
+        return status, prob, reason

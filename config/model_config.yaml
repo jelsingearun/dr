@@ -1,13 +1,32 @@
 ear_threshold: 0.21
-blink_min_frames: 2
+blink_min_frames: 3
+blink_min_open_frames: 3
+blink_cooldown_frames: 10
+ear_smoothing_alpha: 0.25
+ear_close_margin: 0.02
+eye_symmetry_max_diff: 0.06
 perclos_window_sec: 60
 perclos_threshold: 0.4
 buffer_size: 30
-head_pitch_threshold_deg: 15
-heuristic_drowsy_frames: 15
+head_pitch_threshold_deg: 25
+heuristic_drowsy_frames: 20
+drowsy_confirm_frames: 5
+model_drowsy_threshold: 0.70
+model_confirm_frames: 4
+max_blink_bpm: 45
+low_ear_min_perclos: 0.05
+low_ear_min_closed_ratio: 0.45
+microsleep_drowsy_frames: 120  # 4 seconds at 30 FPS
+microsleep_prob: 0.95
+yawn_drowsy_prob: 0.85
 
-# Yawn detection parameters - RELAXED for better real-world detection
-mar_threshold: 0.50          # RELAXED: More sensitive to actual yawns
-yawn_consec_frames: 5        # RELAXED: 167ms confirmation (faster detection)
-min_mouth_width: 15          # RELAXED: 15px minimum (reduced from 25px)
+# Yawn detection parameters - STRICT 3-second full-mouth rule
+mar_threshold: 0.54          # Achievable during real yawn (tested and working)
+yawn_consec_frames: 90       # 3 seconds at 30 FPS — strict timing requirement
+min_mouth_width: 20          # Prevents small movements from triggering
+min_inner_gap_px: 15         # Filter speech while allowing authentic yawn geometry
+max_mar_variance: 0.08       # Allow natural jitter during sustained yawn hold
+hold_ratio: 0.75             # Require stable open-mouth in tail window
+max_width_change_ratio: 0.70 # Reduce false resets due to perspective changes
+yawn_max_drop_frames: 4      # Tolerate brief landmark jitter without full reset
 max_yawns_per_minute: 6      # Rate limit: max 6 yawns per minute (realistic human behavior)

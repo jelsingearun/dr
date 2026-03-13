@@ -15,6 +15,7 @@ class Database:
         self.client = None
         self.db = None
         self.users = None
+        self.history = None
         self.url = os.getenv("MONGODB_URL", "mongodb://localhost:27017/")
         self.db_name = os.getenv("DB_NAME", "drowsiness_detection_db")
 
@@ -29,6 +30,7 @@ class Database:
             
             self.db = self.client[self.db_name]
             self.users = self.db['users']
+            self.history = self.db['session_history']
             
             logger.info(f"✅ Connected to MongoDB: {self.db_name}")
             return True
@@ -70,6 +72,40 @@ class Database:
         if user and user["password"] == self.hash_password(password):
             return True, user
         return False, None
+
+    def save_history(self, snapshot):
+        """Save a session snapshot to MongoDB"""
+        if self.history is None: return False
+        try:
+            self.history.insert_one(snapshot)
+            return True
+        except Exception as e:
+            logger.error(f"Error saving history: {e}")
+            return False
+
+    def get_history(self, limit=100):
+        """Retrieve recent session history"""
+        if self.history is None: return []
+        try:
+            cursor = self.history.find().sort("timestamp", -1).limit(limit)
+            results = list(cursor)
+            # Remove MongoDB _id before returning to frontend
+            for res in results:
+                res.pop("_id", None)
+            return sorted(results, key=lambda x: x["timestamp"])
+        except Exception as e:
+            logger.error(f"Error retrieving history: {e}")
+            return []
+
+    def clear_history(self):
+        """Clear session history (used on hard reset)"""
+        if self.history is None: return False
+        try:
+            self.history.delete_many({})
+            return True
+        except Exception as e:
+            logger.error(f"Error clearing history: {e}")
+            return False
 
 # Singleton instance
 db_instance = Database()

@@ -63,6 +63,29 @@ def create_app(state):
 
     state.frame_handler.alert_manager._telegram.on_sent = _on_telegram_sent
 
+    # Register WhatsApp sent callback — persists police alert logs for dashboard.
+    def _on_whatsapp_sent(message: str):
+        import re
+
+        clean = re.sub(r'\*', '', message)
+        station_match = re.search(r'Nearest Police Station:\s*(.+)', clean)
+        location_match = re.search(r'Driver Location:\s*(https?://\S+)', clean)
+
+        entry = {
+            "timestamp": time.time(),
+            "message": clean,
+            "station": station_match.group(1).strip() if station_match else "Unknown",
+            "location_link": location_match.group(1).strip() if location_match else "",
+        }
+
+        if not hasattr(state, "police_alert_logs"):
+            state.police_alert_logs = []
+        state.police_alert_logs.append(entry)
+        if len(state.police_alert_logs) > 100:
+            state.police_alert_logs = state.police_alert_logs[-100:]
+
+    state.frame_handler.alert_manager._whatsapp.on_sent = _on_whatsapp_sent
+
     # CORS Configuration — restrict to known dev origins
     allowed_origins = [
         "http://localhost:3000",
@@ -130,6 +153,19 @@ def create_app(state):
     async def stop_monitoring():
         """Disable detection/monitoring"""
         state.monitoring_enabled = False
+        # Force immediate UI/backend consistency even before detector loop ticks.
+        state.stats['face_detected'] = False
+        state.stats['status'] = 'ALERT'
+        state.stats['drowsiness_prob'] = 0.0
+        state.stats['is_yawning'] = False
+        state.stats['microsleep_frames'] = 0
+        state.frame_handler.set_latest_frame(None)
+        try:
+            if hasattr(state, 'camera') and state.camera and state.camera.is_opened():
+                state.camera.release()
+        except Exception:
+            # Detection loop will retry/reconcile camera state on next tick.
+            pass
         return {"monitoring": False}
 
     @app.get("/stats")
@@ -139,6 +175,7 @@ def create_app(state):
         prob = state.stats.get('drowsiness_prob', 0.0)
         perclos_val = state.stats.get('perclos', 0)
         blink_count = state.stats.get('blink_count', 0)
+        blink_bpm = state.stats.get('blink_bpm', 0)
         yawn_count = state.stats.get('yawn_count', 0)
         
         # Determine driver state based on status and probability
@@ -157,10 +194,14 @@ def create_app(state):
 
         return {
             'status': status,
+            'monitoring': bool(state.monitoring_enabled),
+            'updatedAt': float(state.stats.get('updated_at', 0.0)),
             'eyesClosed': perclos_val > 0.3,
             'eyeClosureDuration': perclos_val * 10,
-            'blinkCountPerMin': blink_count,
+            'blinkCountPerMin': blink_bpm,
+            'blinkCount': blink_count,
             'yawnCount': yawn_count,
+            'marValue': float(state.stats.get('mar', 0.0)),
             'isYawning': state.stats.get('is_yawning', False),
             'drowsinessProb': float(prob),
             'faceDetected': state.stats.get('face_detected', False),
@@ -176,8 +217,20 @@ def create_app(state):
 
     @app.get("/api/history")
     async def get_history():
-        """Return historical detection data"""
-        return state.history
+        """Return historical detection data (from memory or DB)"""
+        if state.history:
+            return state.history
+            
+        from src.database.db import db_instance
+        db_history = db_instance.get_history(limit=500)
+        return db_history
+
+    @app.get("/api/police-alerts")
+    async def get_police_alerts():
+        """Return most recent police WhatsApp alert logs."""
+        if not hasattr(state, "police_alert_logs"):
+            return []
+        return list(reversed(state.police_alert_logs[-50:]))
 
     @app.post("/api/location")
     async def update_location(data: LocationRequest):
@@ -231,14 +284,21 @@ def create_app(state):
     if assets_dir.exists():
         app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
 
-    # 2. Serve index.html for root and any other unknown routes (SPA fallback)
-    #    Use a catch-all route that ignores /api, /doc, /redoc, /openapi.json which are handled by FastAPI
+    # 2. Serve index.html for known SPA routes and return 404 for unknown routes.
     if (frontend_dir / "index.html").exists():
+        known_spa_routes = {"", "auth", "monitor", "dashboard", "about"}
+
         @app.get("/{full_path:path}")
         async def serve_spa(full_path: str, request: Request):
-            # If it's an API route that wasn't caught above, return 404 instead of index.html
+            # If it's an API/backend route that wasn't caught above, return 404.
             if full_path.startswith("api/") or full_path in ["stats", "video_feed", "frame", "reset", "start-monitoring", "stop-monitoring"]:
                 raise HTTPException(status_code=404, detail="API route not found")
-            return FileResponse(frontend_dir / "index.html")
+
+            # Serve SPA only for known frontend routes.
+            normalized = full_path.strip("/")
+            if normalized in known_spa_routes:
+                return FileResponse(frontend_dir / "index.html")
+
+            raise HTTPException(status_code=404, detail="Route not found")
 
     return app

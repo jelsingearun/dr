@@ -105,6 +105,21 @@ class TestBackendAPI:
         assert r.status_code == 200
         assert isinstance(r.json(), list)
 
+    def test_police_alerts_returns_list(self):
+        """/api/police-alerts must return a JSON list"""
+        r = requests.get(f"{BASE}/api/police-alerts", timeout=TIMEOUT)
+        assert r.status_code == 200
+        assert isinstance(r.json(), list)
+
+    def test_police_alert_item_schema_when_present(self):
+        """If police alerts exist, each item must include key fields."""
+        r = requests.get(f"{BASE}/api/police-alerts", timeout=TIMEOUT)
+        data = r.json()
+        if data:
+            item = data[0]
+            for key in ["timestamp", "message", "station", "location_link"]:
+                assert key in item, f"Missing key '{key}' in police alert item"
+
     def test_history_item_schema(self):
         """Each history item must have required keys"""
         requests.get(f"{BASE}/start-monitoring", timeout=TIMEOUT)

@@ -35,7 +35,7 @@ const Home = () => {
             Safety First Technology
           </span>
           <h1 className="text-5xl md:text-7xl font-extrabold leading-tight tracking-tight text-white drop-shadow-xl">
-            Advanced Driver <span className="text-transparent bg-clip-text bg-gradient-to-r from-primary to-blue-400 italic">Guard</span>
+            Advanced Driver <span className="text-transparent bg-clip-text bg-linear-to-r from-primary to-blue-400 italic">Guard</span>
           </h1>
           <p className="text-xl text-slate-400 leading-relaxed max-w-2xl mx-auto">
             Enhancing road safety through AI-powered real-time drowsiness detection and intelligent monitoring.
@@ -66,7 +66,7 @@ const Home = () => {
       </div>
 
       <section className="glass-card p-12 relative overflow-hidden mx-4 group">
-        <div className="absolute inset-0 bg-gradient-to-r from-primary/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
+        <div className="absolute inset-0 bg-linear-to-r from-primary/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500" />
         <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-10">
           <div className="space-y-6 max-w-xl">
             <h2 className="text-4xl font-bold text-white">Ready to enhance fleet safety?</h2>
@@ -78,7 +78,7 @@ const Home = () => {
               View Dashboard
             </Link>
           </div>
-          <div className="flex-shrink-0 transform group-hover:scale-105 transition-transform duration-500">
+          <div className="shrink-0 transform group-hover:scale-105 transition-transform duration-500">
              <ShieldCheck size={200} className="text-primary/20 drop-shadow-2xl" />
           </div>
         </div>

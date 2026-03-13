@@ -9,6 +9,29 @@ from importlib.metadata import distributions, version, PackageNotFoundError
 import os
 from dotenv import load_dotenv
 
+
+def _ensure_project_venv_python():
+    """Re-launch with project .venv interpreter when started from global Python."""
+    current_exe = Path(sys.executable).resolve()
+    project_root = Path(__file__).resolve().parent
+    venv_python = project_root / ".venv" / "Scripts" / "python.exe"
+
+    # Already running in this project's venv interpreter.
+    if current_exe == venv_python.resolve() if venv_python.exists() else False:
+        return
+
+    in_venv = (getattr(sys, "base_prefix", None) != sys.prefix) or hasattr(sys, "real_prefix")
+    if in_venv and ".venv" in str(current_exe).lower():
+        return
+
+    if venv_python.exists():
+        print(f"[INFO] Switching to project virtual environment: {venv_python}")
+        result = subprocess.run([str(venv_python), *sys.argv])
+        sys.exit(result.returncode)
+
+
+_ensure_project_venv_python()
+
 # Load environment variables from .env file
 # Load environment variables from .env file
 load_dotenv()
@@ -75,8 +98,8 @@ def verify_requirements():
     }
     
     for requirement in requirements:
-        # Parse package name (handle version specifiers)
-        package_name = requirement.split('==')[0].split('>=')[0].split('<=')[0].split('<')[0].strip()
+        # Parse package name (handle version specifiers and extras like [email])
+        package_name = requirement.split('[')[0].split('==')[0].split('>=')[0].split('<=')[0].split('<')[0].strip()
         package_key = package_name.lower().replace('_', '-')
         
         if package_key not in installed_packages:
@@ -207,9 +230,12 @@ class AppState:
             "drowsiness_prob": 0.0,
             "face_detected": False,
             "is_yawning": False,
+            "updated_at": time.time(),
+            "mar": 0.0,
         }
         self.history = []  # Store historical stats for dashboard
         self.blink_timestamps = []  # To calculate rolling BPM
+        self.police_alert_logs = []  # Store recent police WhatsApp alert events
 
 
 def load_configs():
@@ -230,7 +256,12 @@ def detection_loop(state: AppState, camera: VideoStream, cfg: dict):
         eye_module = EyeModule()
         head_pose = HeadPoseEstimator()
         ear_calc = EARCalculator()
-        blink = BlinkDetector(threshold=cfg["ear_threshold"], min_frames=cfg["blink_min_frames"])
+        blink = BlinkDetector(
+            threshold=cfg["ear_threshold"],
+            min_frames=cfg["blink_min_frames"],
+            min_open_frames=cfg.get("blink_min_open_frames", 2),
+            cooldown_frames=cfg.get("blink_cooldown_frames", 5),
+        )
         perclos = PERCLOS(window_sec=cfg["perclos_window_sec"], threshold=cfg["perclos_threshold"])
         buffer = TemporalBuffer(maxlen=cfg["buffer_size"])
         model = ModelLoader(models_dir=Path("models"), filename="drowsiness_model.h5")
@@ -242,7 +273,12 @@ def detection_loop(state: AppState, camera: VideoStream, cfg: dict):
             mar_threshold=cfg.get("mar_threshold", 0.80),
             consec_frames=cfg.get("yawn_consec_frames", 8),
             min_mouth_width=cfg.get("min_mouth_width", 25),
-            max_yawns_per_minute=cfg.get("max_yawns_per_minute", 6)
+            max_yawns_per_minute=cfg.get("max_yawns_per_minute", 6),
+            min_inner_gap_px=cfg.get("min_inner_gap_px", 15),
+            max_mar_variance=cfg.get("max_mar_variance", 0.035),
+            hold_ratio=cfg.get("hold_ratio", 0.80),
+            max_width_change_ratio=cfg.get("max_width_change_ratio", 0.70),
+            max_drop_frames=cfg.get("yawn_max_drop_frames", 3),
         )
 
         logger.info("🔍 Detection loop started (heuristic mode)")
@@ -251,6 +287,8 @@ def detection_loop(state: AppState, camera: VideoStream, cfg: dict):
         frame_count = 0
         last_log = 0
         debug_log_interval = 50
+        smoothed_ear = None
+        missing_face_streak = 0
 
         while True:
             # --- Reset Handler: clears all detector state when user presses Reset ---
@@ -260,6 +298,7 @@ def detection_loop(state: AppState, camera: VideoStream, cfg: dict):
                 perclos.reset() if hasattr(perclos, 'reset') else None
                 yawn_detector.reset()
                 buffer.__init__(maxlen=cfg["buffer_size"]) if hasattr(buffer, '__init__') else None
+                smoothed_ear = None
                 state.stats.update({
                     "status": "ALERT", "blink_count": 0, "yawn_count": 0,
                     "perclos": 0.0, "drowsiness_prob": 0.0, "fatigue_score": 0.0,
@@ -268,8 +307,10 @@ def detection_loop(state: AppState, camera: VideoStream, cfg: dict):
                 })
                 state.history.clear()
                 state.blink_timestamps.clear()
+                from src.database.db import db_instance
+                db_instance.clear_history()
                 state.reset_flag = False
-                logger.info("🔄 Session reset: all detector states cleared")
+                logger.info("🔄 Session reset: all detector states and DB history cleared")
 
             # --- Camera Control Logic ---
             if state.monitoring_enabled:
@@ -307,7 +348,25 @@ def detection_loop(state: AppState, camera: VideoStream, cfg: dict):
             
             landmarks = face_detector.detect(frame)
             if not landmarks:
+                missing_face_streak += 1
                 state.stats["face_detected"] = False
+                # After brief face-loss, clear temporal state to avoid stale carry-over
+                # causing false DROWSY predictions when tracking returns.
+                if missing_face_streak >= 3:
+                    smoothed_ear = None
+                    perclos.reset()
+                    if hasattr(blink, "invalidate_frame"):
+                        blink.invalidate_frame()
+                    yawn_detector.reset_transient_state()
+                    predictor.reset_transient_state()
+                    if hasattr(buffer, "buf"):
+                        buffer.buf.clear()
+                    state.stats["status"] = "ALERT"
+                    state.stats["drowsiness_prob"] = 0.0
+                    state.stats["perclos"] = 0.0
+                    state.stats["is_yawning"] = False
+                    state.stats["microsleep_frames"] = 0
+                    state.stats["mar"] = 0.0
                 annotated = state.frame_handler.overlay(frame, state.stats)
                 state.frame_handler.set_latest_frame(annotated)
                 if frame_count - last_log > 100:
@@ -316,6 +375,7 @@ def detection_loop(state: AppState, camera: VideoStream, cfg: dict):
                     last_log = frame_count
                 continue
 
+            missing_face_streak = 0
             state.stats["face_detected"] = True
             if frame_count % debug_log_interval == 0:
                 logger.info(f"[DEBUG] Face detected at frame {frame_count}. Landmarks count: {len(landmarks)}")
@@ -323,24 +383,41 @@ def detection_loop(state: AppState, camera: VideoStream, cfg: dict):
             # Only update detection features if monitoring is enabled
             if state.monitoring_enabled:
                 ear_l, ear_r, eye_centers = eye_module.compute_ears(frame, landmarks, ear_calc)
-                ear = (ear_l + ear_r) / 2.0
-                closed = ear < cfg["ear_threshold"]
+                ear_threshold = float(cfg["ear_threshold"])
+                eyes_valid = len(eye_centers) == 2 and ear_l > 0.0 and ear_r > 0.0
+                if eyes_valid:
+                    raw_ear = (ear_l + ear_r) / 2.0
+                    alpha = float(cfg.get("ear_smoothing_alpha", 0.35))
+                    if smoothed_ear is None:
+                        smoothed_ear = raw_ear
+                    else:
+                        smoothed_ear = (alpha * raw_ear) + ((1.0 - alpha) * smoothed_ear)
 
-                blink.update(closed)
+                    # Require both eyes to be below threshold (with margin) and not too asymmetric.
+                    ear_margin = float(cfg.get("ear_close_margin", 0.01))
+                    asym_max = float(cfg.get("eye_symmetry_max_diff", 0.08))
+                    both_closed = ear_l < (ear_threshold - ear_margin) and ear_r < (ear_threshold - ear_margin)
+                    symmetric = abs(ear_l - ear_r) <= asym_max
+                    closed = both_closed and symmetric and smoothed_ear < ear_threshold
+                    ear = smoothed_ear
+                else:
+                    closed = False
+                    ear = smoothed_ear if smoothed_ear is not None else 0.0
+
+                blink.update(closed, valid=eyes_valid)
                 state.stats["blink_count"] = blink.blink_count
 
                 perclos.update(closed)
                 state.stats["perclos"] = perclos.value()
 
                 # --- FEATURE 3: Micro-Sleep Detection ---
-                if closed:
+                # Use smoothed_ear directly instead of the strict `closed` flag.
+                # The strict flag resets on any noisy raw EAR frame (symmetry/margin).
+                # Once smoothed_ear drops below threshold it stays low for the full
+                # duration of genuine eye closure, giving a reliable sustained counter.
+                microsleep_closed = (smoothed_ear is not None and smoothed_ear < ear_threshold)
+                if microsleep_closed:
                     state.stats["microsleep_frames"] = state.stats.get("microsleep_frames", 0) + 1
-                    # If eyes closed for > 2 seconds (assume 30fps -> 60 frames)
-                    if state.stats["microsleep_frames"] > 60:
-                        state.stats["status"] = "DROWSY"
-                        state.stats["fatigue_score"] = 100
-                        # Trigger immediate override
-                        state.frame_handler.alert_manager.update("DROWSY", 100, location=state.stats.get("location"))
                 else:
                     state.stats["microsleep_frames"] = 0
 
@@ -351,6 +428,7 @@ def detection_loop(state: AppState, camera: VideoStream, cfg: dict):
                 is_yawning, yawn_count, mar = yawn_detector.detect_yawn(mouth_points, frame_count)
                 state.stats["is_yawning"] = is_yawning
                 state.stats["yawn_count"] = yawn_count
+                state.stats["mar"] = float(mar)
 
                 # --- NEW: Rolling Blink Rate (BPM) ---
                 if blink.blink_count > state.stats.get("last_blink_count", 0):
@@ -373,6 +451,24 @@ def detection_loop(state: AppState, camera: VideoStream, cfg: dict):
                     blink_bpm=blink_bpm,
                     head_pitch_deg=pitch_deg
                 )
+
+                # Strict rule enforcement requested by user:
+                # 1) Detect only if eyes are closed continuously for >= 4 seconds.
+                # 2) Detect only if mouth is fully open continuously for >= 3 seconds.
+                # All other heuristic/model outcomes are ignored.
+                microsleep_limit = int(cfg.get("microsleep_drowsy_frames", 120))
+                strict_eye_drowsy = state.stats.get("microsleep_frames", 0) >= microsleep_limit
+                strict_yawn_drowsy = bool(is_yawning)
+
+                if strict_eye_drowsy:
+                    status = "DROWSY"
+                    prob = max(float(prob), float(cfg.get("microsleep_prob", 0.95)))
+                elif strict_yawn_drowsy:
+                    status = "DROWSY"
+                    prob = max(float(prob), float(cfg.get("yawn_drowsy_prob", 0.85)))
+                else:
+                    status = "ALERT"
+                    prob = 0.0
                 
                 state.stats["status"] = status
                 state.stats["drowsiness_prob"] = float(prob)
@@ -383,7 +479,7 @@ def detection_loop(state: AppState, camera: VideoStream, cfg: dict):
                 # Normalize metrics
                 score_perclos = min(state.stats["perclos"] / 0.4, 1.0) * 100  # 40% PERCLOS is 100% fatigue
                 score_prob = prob * 100
-                score_blink = min(state.stats["blink_count"] / 15.0, 1.0) * 100 # >15 blinks/min is high
+                score_blink = min(state.stats.get("blink_bpm", 0) / 30.0, 1.0) * 100 # use rolling BPM, not cumulative count
                 score_yawn = 100 if state.stats["is_yawning"] else 0
                 
                 fatigue_score = (
@@ -396,7 +492,11 @@ def detection_loop(state: AppState, camera: VideoStream, cfg: dict):
                 
                 # Log stats every 150 frames (~5 seconds at 30fps)
                 if frame_count - last_log > 150:
-                    logger.info(f"📊 Face={state.stats['face_detected']} | Blinks={state.stats['blink_count']} | Yawns={state.stats['yawn_count']} | PERCLOS={state.stats['perclos']:.3f} | Status={status} | Prob={prob:.3f}")
+                    logger.info(
+                        f"📊 Face={state.stats['face_detected']} | Blinks={state.stats['blink_count']} ({state.stats.get('blink_bpm', 0)}/min) | "
+                        f"Yawns={state.stats['yawn_count']} | IsYawning={state.stats['is_yawning']} | MAR={mar:.3f} | "
+                        f"PERCLOS={state.stats['perclos']:.3f} | Status={status} | Prob={prob:.3f}"
+                    )
                     
                     # Add to history (enriched with all fields for CSV export)
                     try:
@@ -416,6 +516,10 @@ def detection_loop(state: AppState, camera: VideoStream, cfg: dict):
                         }
                         state.history.append(snapshot)
                         
+                        # Persist to MongoDB
+                        from src.database.db import db_instance
+                        db_instance.save_history(snapshot.copy())
+                        
                         # Limit history to look back period (e.g. last 1 hour ~ 720 snapshots)
                         if len(state.history) > 720:
                             state.history.pop(0)
@@ -427,11 +531,17 @@ def detection_loop(state: AppState, camera: VideoStream, cfg: dict):
                 # If monitoring disabled, keep face detected but don't update detection stats
                 eye_centers = None
                 state.stats["blink_count"] = 0
+                state.stats["blink_bpm"] = 0
                 state.stats["perclos"] = 0.0
                 state.stats["drowsiness_prob"] = 0.0
                 state.stats["status"] = "ALERT"
+                state.stats["fatigue_score"] = 0.0
                 state.stats["is_yawning"] = False
                 state.stats["yawn_count"] = 0
+                state.stats["microsleep_frames"] = 0
+                state.stats["mar"] = 0.0
+
+            state.stats["updated_at"] = time.time()
 
             annotated = state.frame_handler.overlay(frame, state.stats, eye_centers=eye_centers)
             state.frame_handler.set_latest_frame(annotated)
